@@ -1,11 +1,20 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import get_blockchain_service
+from app.core.config import settings
 from app.core.security import require_api_key
-from app.schemas.blockchain import BlockRead, StatusChangeIn
+from app.schemas.blockchain import BlockRead, DemoTamperIn, StatusChangeIn
 from app.services.blockchain_service import BlockchainService
 
 router = APIRouter()
+
+
+def _require_demo_env() -> None:
+    if settings.APP_ENV not in {"dev", "demo"}:
+        raise HTTPException(
+            status_code=404,
+            detail="Учебная порча цепочки доступна только в dev/demo",
+        )
 
 
 @router.post("/status", response_model=dict, status_code=201)
@@ -50,3 +59,37 @@ def get_deal_history(
     blockchain: BlockchainService = Depends(get_blockchain_service),
 ):
     return {"success": True, "data": blockchain.deal_history(deal_id)}
+
+
+@router.get("/demo/state", response_model=dict)
+def demo_state(
+    blockchain: BlockchainService = Depends(get_blockchain_service),
+    _: None = Depends(require_api_key),
+):
+    _require_demo_env()
+    return {"success": True, "data": {"tampered": blockchain.demo_tampered}}
+
+
+@router.post("/demo/tamper", response_model=dict)
+def demo_tamper(
+    payload: DemoTamperIn,
+    blockchain: BlockchainService = Depends(get_blockchain_service),
+    _: None = Depends(require_api_key),
+):
+    _require_demo_env()
+    try:
+        result = blockchain.demo_tamper(payload.block_index, payload.mutation)
+    except IndexError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "data": result}
+
+
+@router.post("/demo/restore", response_model=dict)
+def demo_restore(
+    blockchain: BlockchainService = Depends(get_blockchain_service),
+    _: None = Depends(require_api_key),
+):
+    _require_demo_env()
+    return {"success": True, "data": blockchain.demo_restore()}

@@ -12,6 +12,7 @@ class BlockchainService:
         self.path = path
         self._lock = RLock()
         self.chain: Blockchain = load_chain(path)
+        self._demo_backup: dict | None = None
 
     def record(
         self, deal_id: str, status: int, file_path: str | None = None
@@ -74,6 +75,65 @@ class BlockchainService:
 
     def deal_history(self, deal_id: str) -> list[dict]:
         return [tx.to_dict() for tx in self.chain.get_deal_history(deal_id)]
+
+    @property
+    def demo_tampered(self) -> bool:
+        return self._demo_backup is not None
+
+    # ---------- учебная порча цепочки (только в памяти, файл не меняется) ----------
+
+    DEMO_MUTATIONS = {
+        "tx_status",
+        "tx_deal_id",
+        "tx_content_hash",
+        "block_hash",
+        "previous_hash",
+        "index",
+    }
+
+    def demo_tamper(self, block_index: int, mutation: str) -> dict:
+        """Повредить блок в памяти, чтобы validate() показал ошибки.
+
+        JSON-файл не перезаписывается: после перезапуска процесса цепочка
+        снова целая. Снимок для отката хранится до demo_restore().
+        """
+        if mutation not in self.DEMO_MUTATIONS:
+            raise ValueError(f"Неизвестная порча: {mutation}")
+        if not 0 <= block_index < len(self.chain.chain):
+            raise IndexError(f"Блок #{block_index} не существует")
+        with self._lock:
+            if self._demo_backup is None:
+                self._demo_backup = self.chain.to_dict()
+            block = self.chain.chain[block_index]
+            if mutation == "tx_status":
+                tx = block.transactions[0]
+                tx.status = DealStatus((int(tx.status) + 1) % len(DealStatus))
+            elif mutation == "tx_deal_id":
+                block.transactions[0].deal_id += "-tampered"
+            elif mutation == "tx_content_hash":
+                block.transactions[0].content_hash = "0" * 64
+            elif mutation == "block_hash":
+                block.hash = "0" * 64
+            elif mutation == "previous_hash":
+                block.previous_hash = "0" * 64
+            elif mutation == "index":
+                block.index += 1
+            return {
+                "tampered": True,
+                "mutation": mutation,
+                "block_index": block_index,
+                "report": self.validate(),
+            }
+
+    def demo_restore(self) -> dict:
+        """Откатить порчу: восстановить цепочку из снимка (или перечитать файл)."""
+        with self._lock:
+            if self._demo_backup is not None:
+                self.chain = Blockchain.from_dict(self._demo_backup)
+                self._demo_backup = None
+            else:
+                self.chain = load_chain(self.path)
+            return {"tampered": False, "report": self.validate()}
 
     def validate_status(self, status: int) -> DealStatus:
         return DealStatus(status)

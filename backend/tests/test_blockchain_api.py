@@ -80,3 +80,85 @@ def test_deal_history(client):
     add_status(client, deal_id="d1", status=2)
     data = client.get(f"{BASE}/deals/d1/history").json()["data"]
     assert [tx["status"] for tx in data] == [1, 2]
+
+
+def test_demo_tamper_reports_detailed_errors(client):
+    add_status(client, status=1)
+    resp = client.post(
+        f"{BASE}/demo/tamper",
+        json={"block_index": 1, "mutation": "tx_status"},
+        headers=HEADERS,
+    )
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["tampered"] is True
+    assert data["report"]["valid"] is False
+    types = {e["type"] for e in data["report"]["errors"]}
+    assert "record_hash_mismatch" in types
+    assert "block_hash_mismatch" in types
+    # validate-эндпоинт видит ту же порчу
+    assert client.get(f"{BASE}/validate").json()["data"]["valid"] is False
+
+
+def test_demo_tamper_previous_hash_breaks_link(client):
+    add_status(client, status=1)
+    add_status(client, status=2)
+    client.post(
+        f"{BASE}/demo/tamper",
+        json={"block_index": 1, "mutation": "previous_hash"},
+        headers=HEADERS,
+    )
+    data = client.get(f"{BASE}/validate").json()["data"]
+    assert any(
+        e["type"] == "previous_hash_mismatch" and e["block_index"] == 1
+        for e in data["errors"]
+    )
+
+
+def test_demo_tamper_block_hash_breaks_next_link(client):
+    add_status(client, status=1)
+    add_status(client, status=2)
+    client.post(
+        f"{BASE}/demo/tamper",
+        json={"block_index": 1, "mutation": "block_hash"},
+        headers=HEADERS,
+    )
+    data = client.get(f"{BASE}/validate").json()["data"]
+    types = {e["type"] for e in data["errors"]}
+    assert "block_hash_mismatch" in types
+    assert "previous_hash_mismatch" in types  # блок 2 ссылается на подменённый хэш
+
+
+def test_demo_restore_returns_valid_chain(client):
+    add_status(client, status=1)
+    client.post(
+        f"{BASE}/demo/tamper",
+        json={"block_index": 1, "mutation": "index"},
+        headers=HEADERS,
+    )
+    assert client.get(f"{BASE}/validate").json()["data"]["valid"] is False
+    resp = client.post(f"{BASE}/demo/restore", headers=HEADERS)
+    assert resp.status_code == 200
+    assert resp.json()["data"]["tampered"] is False
+    assert client.get(f"{BASE}/validate").json()["data"]["valid"] is True
+    assert client.get(f"{BASE}/demo/state", headers=HEADERS).json()["data"]["tampered"] is False
+
+
+def test_demo_tamper_rejects_bad_input(client):
+    assert client.post(
+        f"{BASE}/demo/tamper",
+        json={"block_index": 99, "mutation": "block_hash"},
+        headers=HEADERS,
+    ).status_code == 422
+    assert client.post(
+        f"{BASE}/demo/tamper",
+        json={"block_index": 0, "mutation": "hack_the_planet"},
+        headers=HEADERS,
+    ).status_code == 422
+
+
+def test_demo_tamper_requires_api_key(client):
+    assert client.post(
+        f"{BASE}/demo/tamper",
+        json={"block_index": 0, "mutation": "block_hash"},
+    ).status_code == 401

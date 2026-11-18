@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -33,3 +35,20 @@ class BlockSubmission(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     block: BlockRead
+
+
+DemoMutation = Literal[
+    "tx_status",
+    "tx_deal_id",
+    "tx_content_hash",
+    "block_hash",
+    "previous_hash",
+    "index",
+]
+
+
+class DemoTamperIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    block_index: int = Field(ge=0)
+    mutation: DemoMutation

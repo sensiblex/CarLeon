@@ -110,6 +110,26 @@ def send_block_to_peer(
         _raise_peer_error(error)
 
 
+@router.post("/peers/{peer_id}/blocks/raw", response_model=dict)
+def forward_raw_block_to_peer(
+    peer_id: str,
+    payload: BlockSubmission,
+    network: NetworkService = Depends(get_network_service),
+    _: None = Depends(require_api_key),
+):
+    """Проброс произвольного блока на peer — для ручных негативных сценариев."""
+    if settings.APP_ENV not in {"dev", "demo"}:
+        raise HTTPException(
+            status_code=404,
+            detail="Проброс произвольных блоков доступен только в dev/demo",
+        )
+    try:
+        receipt = network.forward_block(peer_id, payload.block.model_dump())
+        return {"success": True, "data": receipt}
+    except PeerNetworkError as error:
+        _raise_peer_error(error)
+
+
 @router.post("/peers/{peer_id}/invalid-block-demo", response_model=dict)
 def demonstrate_invalid_block_rejection(
     peer_id: str,

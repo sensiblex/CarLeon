@@ -17,9 +17,11 @@ const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api/v1'
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  detail: unknown
+  constructor(message: string, status: number, detail?: unknown) {
     super(message)
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -72,7 +74,8 @@ async function request<T>(
   if (!res.ok) {
     const fallback =
       res.status === 401 ? 'Неверный или отсутствующий API-ключ' : `Ошибка сервера (${res.status})`
-    throw new ApiError(errorMessage(json, fallback), res.status)
+    const detail = json && typeof json === 'object' ? (json as { detail?: unknown }).detail : undefined
+    throw new ApiError(errorMessage(json, fallback), res.status, detail)
   }
   return (json as ApiResponse<T>).data
 }
@@ -125,10 +128,44 @@ export const api = {
       method: 'POST',
       apiKey,
     }),
+  // Проброс произвольного блока на peer (dev/demo) — для ручных негативных сценариев
+  forwardBlock: (peerId: string, block: Block, apiKey: string) =>
+    request<BlockReceipt>(`/network/peers/${encodeURIComponent(peerId)}/blocks/raw`, {
+      method: 'POST',
+      body: { block },
+      apiKey,
+    }),
+  // Приём блока локальной нодой; без apiKey — проверка 401
+  receiveBlock: (block: Block, apiKey?: string) =>
+    request<BlockReceipt>('/network/blocks', {
+      method: 'POST',
+      body: { block },
+      apiKey,
+    }),
   addStatusChange: (dealId: string, status: number, apiKey: string) =>
     request<{ tx_hash: string; block_index: number }>('/blockchain/status', {
       method: 'POST',
       body: { deal_id: dealId, status },
       apiKey,
     }),
+
+  // Блокчейн: учебная порча цепочки (доступно при APP_ENV=dev/demo)
+  demoState: (apiKey: string) =>
+    request<{ tampered: boolean }>('/blockchain/demo/state', { apiKey }),
+  tamperBlock: (blockIndex: number, mutation: string, apiKey: string) =>
+    request<{
+      tampered: boolean
+      mutation: string
+      block_index: number
+      report: ValidationReport
+    }>('/blockchain/demo/tamper', {
+      method: 'POST',
+      body: { block_index: blockIndex, mutation },
+      apiKey,
+    }),
+  restoreChain: (apiKey: string) =>
+    request<{ tampered: boolean; report: ValidationReport }>(
+      '/blockchain/demo/restore',
+      { method: 'POST', apiKey },
+    ),
 }

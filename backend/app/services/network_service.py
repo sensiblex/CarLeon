@@ -282,6 +282,25 @@ class NetworkService:
             )
         return {"peer_id": peer_id, **receipt}
 
+    def forward_block(self, peer_id: str, block_data: dict) -> dict:
+        """Отправить произвольный блок (не обязательно из локальной цепочки)
+        на приём peer-узлу. Используется учебной лабораторией для ручных
+        негативных сценариев."""
+        peer, _ = self._compatible_peer_info(peer_id)
+        response = self._request(
+            peer,
+            "POST",
+            "/blocks",
+            {"block": block_data},
+        )
+        receipt = response.get("data")
+        if not isinstance(receipt, dict):
+            raise PeerNetworkError(
+                f"Узел '{peer_id}' вернул некорректное подтверждение",
+                code="invalid_peer_response",
+            )
+        return {"peer_id": peer_id, **receipt}
+
     def receive_block(self, block_data: dict) -> dict:
         try:
             block = Block.from_dict(block_data)

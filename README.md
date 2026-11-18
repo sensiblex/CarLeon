@@ -8,14 +8,17 @@
 docker compose up --build
 ```
 
-Откройте `http://localhost:3001/network`, укажите API-ключ `change-me` и нажмите
-«Создать и передать блок». Страница покажет реальные ответы Node A и Node B:
-индекс/хэш созданного блока, транзакцию, подтверждение приёма, повторное получение
-блока и отказ Node B на повреждённый блок. У нод отдельные постоянные тома.
+Откройте `http://localhost:3001/network`, укажите API-ключ `change-me`.
+Страница проведёт по шагам: создание блока на Node A, передача Node B,
+обратное чтение блока и отказ на поддельный блок — с реальными ответами API.
+На `http://localhost:3001/blockchain` панель «Учебная порча данных» позволяет
+повредить блок и увидеть подробные ошибки целостности (dev/demo only).
 
 Архитектура: [network_architecture.md](network_architecture.md). Контракт:
 [network_protocol.md](network_protocol.md). Проверки:
-[network_test_scenarios.md](network_test_scenarios.md).
+[network_test_scenarios.md](network_test_scenarios.md). Ручное тестирование
+и сценарий для демо: [network_manual_test.md](network_manual_test.md),
+автопрогон: `python scripts/network_manual_test.py`.
 
 Веб-платформа, которая соединяет поставщиков автомобилей из других стран
 с заказчиками из России и обеспечивает прозрачное отслеживание сделки
@@ -184,6 +187,7 @@ flowchart LR
 - [Сетевая архитектура](network_architecture.md)
 - [Сетевой протокол](network_protocol.md)
 - [Сетевые тестовые сценарии](network_test_scenarios.md)
+- [Ручное тестирование сети нод](network_manual_test.md)
 
 ## Доступ к API
 

@@ -213,6 +213,67 @@ def test_two_nodes_send_fetch_and_reject_invalid_block(tmp_path):
     assert after["head_hash"] == before["head_hash"]
 
 
+def test_forward_block_sends_arbitrary_payload_to_peer(tmp_path):
+    node_a = BlockchainService(tmp_path / "node-a" / "chain.json")
+    node_b = BlockchainService(tmp_path / "node-b" / "chain.json")
+    receiver = NetworkService(
+        node_b,
+        node_id="node-b",
+        network_id="classroom-v1",
+        peers_json="[]",
+        api_key="demo-key",
+    )
+
+    def handle_peer_request(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/info"):
+            return httpx.Response(200, json={"success": True, "data": receiver.info()})
+        if request.url.path.endswith("/blocks") and request.method == "POST":
+            block_payload = json.loads(request.content)["block"]
+            try:
+                receipt = receiver.receive_block(block_payload)
+                return httpx.Response(200, json={"success": True, "data": receipt})
+            except InvalidBlockError as error:
+                return httpx.Response(
+                    422,
+                    json={
+                        "detail": {
+                            "code": "invalid_block",
+                            "message": str(error),
+                            "errors": [item.to_dict() for item in error.errors],
+                        }
+                    },
+                )
+        return httpx.Response(404, json={"detail": "unknown route"})
+
+    sender = NetworkService(
+        node_a,
+        node_id="node-a",
+        network_id="classroom-v1",
+        peers_json='[{"id":"node-b","url":"http://node-b:8000"}]',
+        api_key="demo-key",
+        transport=httpx.MockTransport(handle_peer_request),
+    )
+
+    # Валидный блок, собранный вручную (не из цепочки node_a)
+    valid = make_block().to_dict()
+    receipt = sender.forward_block("node-b", valid)
+    assert receipt["accepted"] is True
+    assert receipt["hash"] == valid["hash"]
+    assert node_b.chain.last_block.hash == valid["hash"]
+
+    # Поддельный блок: peer отклоняет, ошибка пробрасывается с деталями
+    tampered = dict(valid)
+    tampered["hash"] = "0" * 64
+    try:
+        sender.forward_block("node-b", tampered)
+    except PeerNetworkError as error:
+        assert error.status_code == 422
+        assert error.code == "invalid_block"
+        assert error.details["errors"]
+    else:
+        raise AssertionError("tampered block must be rejected by peer")
+
+
 def test_peer_with_different_genesis_is_not_used(tmp_path):
     local = BlockchainService(tmp_path / "local.json")
     incompatible_genesis = Blockchain()

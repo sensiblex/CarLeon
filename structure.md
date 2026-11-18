@@ -51,11 +51,14 @@ CarLeon/
 │   ├── nginx.conf             # статика + прокси /api → node-a:8000
 │   └── package.json
 │
+├── scripts/
+│   └── network_manual_test.py  # ручной прогон сетевых сценариев (stdlib)
 ├── docker-compose.yml         # node-a :8000, node-b :8001, frontend :3001, postgres
 ├── architecture.md            # общая архитектура
 ├── network_architecture.md    # сетевое взаимодействие нод (спринт 4)
 ├── network_protocol.md        # контракт peer-API
 ├── network_test_scenarios.md  # позитивные/негативные сценарии
+├── network_manual_test.md     # инструкция ручного тестирования и демо
 ├── data_format.md             # форматы блоков, записей, API
 ├── analytics.md               # целевые метрики и отчёты
 ├── structure.md               # этот файл
