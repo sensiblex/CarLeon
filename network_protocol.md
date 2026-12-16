@@ -3,6 +3,10 @@
 Базовый префикс: `/api/v1/network`. Все ответы успешных API обёрнуты в
 `{"success": true, "data": ...}`. Peer-запросы отправляют `X-API-Key`.
 
+Консенсус (фиксированный лидер, proposal/vote/commit, кворум) описан
+отдельно: [consensus_protocol.md](consensus_protocol.md), API —
+под префиксом `/api/v1/network/consensus`.
+
 ## Состояние и диапазоны блоков
 
 ### Сведения об узле

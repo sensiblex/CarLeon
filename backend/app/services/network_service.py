@@ -89,6 +89,9 @@ class NetworkService:
         transport: httpx.BaseTransport | None = None,
         peers_path=None,
         sync_poll_seconds: float = 5.0,
+        leader_id: str | None = None,
+        consensus_quorum: int = 2,
+        consensus_vote_timeout: float = 2.0,
     ):
         self.blockchain_service = blockchain_service
         self.node_id = node_id
@@ -99,6 +102,16 @@ class NetworkService:
         self.transport = transport
         self.peer_store = PeerStore(peers_path)
         self.sync_poll_seconds = sync_poll_seconds
+        from app.consensus.service import ConsensusService
+
+        self.consensus = ConsensusService(
+            blockchain_service,
+            node_id=node_id,
+            leader_id=leader_id,
+            quorum=consensus_quorum,
+            vote_timeout_seconds=consensus_vote_timeout,
+            network=self,
+        )
         self._sync_locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
         self._sync_threads: set[threading.Thread] = set()
@@ -165,11 +178,12 @@ class NetworkService:
         method: str,
         path: str,
         payload: dict | None = None,
+        timeout: float | None = None,
     ) -> dict:
         url = f"{peer.url}/api/v1/network{path}"
         try:
             with httpx.Client(
-                timeout=self.timeout_seconds,
+                timeout=timeout if timeout is not None else self.timeout_seconds,
                 follow_redirects=False,
                 trust_env=False,
                 transport=self.transport,

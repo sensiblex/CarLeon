@@ -21,14 +21,14 @@ def add_tracking_point(
             detail=f"Invalid status {payload.status}",
         )
 
-    tx_hash, block_index = blockchain.record(str(deal.id), int(payload.status))
+    result = blockchain.submit_record(str(deal.id), int(payload.status))
 
     point = TrackingPoint(
         deal_id=deal.id,
         status=int(payload.status),
         comment=payload.comment,
-        tx_hash=tx_hash,
-        block_index=block_index,
+        tx_hash=result["tx_hash"],
+        block_index=result["block_index"],
     )
     db.add(point)
 

@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.core.security import require_api_key
 from app.schemas.blockchain import BlockRead, DemoTamperIn, StatusChangeIn
 from app.services.blockchain_service import BlockchainService
+from app.consensus.service import ConsensusError
 
 router = APIRouter()
 
@@ -24,7 +25,7 @@ def add_status_change(
     _: None = Depends(require_api_key),
 ):
     try:
-        tx_hash, block_index = blockchain.record(
+        result = blockchain.submit_record(
             payload.deal_id, payload.status, payload.file_path
         )
     except FileNotFoundError:
@@ -33,7 +34,11 @@ def add_status_change(
         )
     except ValueError:
         raise HTTPException(status_code=422, detail=f"Invalid status {payload.status}")
-    return {"success": True, "data": {"tx_hash": tx_hash, "block_index": block_index}}
+    except ConsensusError as error:
+        raise HTTPException(
+            status_code=error.status_code, detail=error.to_dict()
+        ) from error
+    return {"success": True, "data": result}
 
 
 @router.get("", response_model=dict)

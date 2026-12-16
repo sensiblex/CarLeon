@@ -112,6 +112,58 @@ export interface BlockReceipt {
   validation: ValidationReport
 }
 
+export interface ConsensusVote {
+  node_id: string
+  proposal_id: string
+  decision: 'accept' | 'reject'
+  reason: string
+  at: number
+}
+
+export interface ConsensusProposal {
+  proposal_id: string
+  index: number
+  block_hash: string
+  status: string
+  created_at: number | null
+  expires_at: number | null
+  votes: Record<string, ConsensusVote>
+  quorum: number | null
+  record_ids: string[]
+  error: string | null
+  commit: { committed_at?: number; committed_by?: string; block_count?: number; head_hash?: string; notify_errors?: Record<string, string> } | null
+}
+
+export interface ConsensusStatus {
+  node_id: string
+  leader_id: string
+  is_leader: boolean
+  quorum: number
+  quorum_configured: number
+  total_nodes: number
+  vote_timeout_seconds: number
+  pending_records: number
+  active_proposal: ConsensusProposal | null
+  proposals_count: number
+  chain_height: number
+}
+
+export interface ConsensusRecord extends StatusChange {
+  record_id: string
+  received_at: number
+}
+
+export interface ConsensusRecordReceipt {
+  accepted: boolean
+  record_id: string
+  node_id: string
+  forwarded: boolean
+  forwarded_to?: string
+  proposal?: { proposal: ConsensusProposal; outcome: string }
+  proposal_error?: { code: string; message: string } | null
+  leader_receipt?: Record<string, unknown>
+}
+
 export interface InvalidBlockEvidence {
   accepted: boolean
   peer_id: string

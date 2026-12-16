@@ -30,6 +30,9 @@ def _make_network_service(blockchain_service: BlockchainService) -> NetworkServi
         timeout_seconds=settings.PEER_REQUEST_TIMEOUT_SECONDS,
         peers_path=_peers_store_path(),
         sync_poll_seconds=settings.SYNC_POLL_SECONDS,
+        leader_id=settings.LEADER_NODE_ID,
+        consensus_quorum=settings.CONSENSUS_QUORUM,
+        consensus_vote_timeout=settings.CONSENSUS_VOTE_TIMEOUT_SECONDS,
     )
 
 

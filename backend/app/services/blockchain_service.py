@@ -15,6 +15,7 @@ class BlockchainService:
         self.chain: Blockchain = load_chain(path)
         self._demo_backup: dict | None = None
         self.on_new_block: Callable[[Block], None] | None = None
+        self.consensus = None
 
     def record(
         self, deal_id: str, status: int, file_path: str | None = None
@@ -42,6 +43,47 @@ class BlockchainService:
                 raise
         self._emit_new_block(block)
         return block.hash, block.index
+
+    def submit_record(
+        self, deal_id: str, status: int, file_path: str | None = None
+    ) -> dict:
+        """Запись через консенсус, если он подключён; иначе прямой блок (legacy).
+
+        Возвращает tx_hash/block_index только для подтверждённого блока;
+        для pending-записи они None, а outcome/pending сообщают состояние.
+        """
+        consensus = self.consensus
+        if consensus is None:
+            tx_hash, block_index = self.record(deal_id, status, file_path)
+            return {
+                "accepted": True,
+                "record_id": None,
+                "tx_hash": tx_hash,
+                "block_index": block_index,
+                "pending": False,
+                "outcome": "committed",
+                "forwarded": False,
+            }
+        receipt = consensus.submit_record(
+            {"deal_id": deal_id, "status": status, "file_path": file_path}
+        )
+        source = receipt
+        if receipt.get("forwarded"):
+            source = receipt.get("leader_receipt") or {}
+        proposal = source.get("proposal") or {}
+        inner = proposal.get("proposal") or {}
+        outcome = proposal.get("outcome")
+        committed = outcome == "committed"
+        return {
+            "accepted": receipt.get("accepted", True),
+            "record_id": receipt.get("record_id"),
+            "tx_hash": inner.get("block_hash") if committed else None,
+            "block_index": inner.get("index") if committed else None,
+            "pending": not committed,
+            "outcome": outcome,
+            "forwarded": receipt.get("forwarded", False),
+            "proposal_error": source.get("proposal_error"),
+        }
 
     def _emit_new_block(self, block: Block) -> None:
         callback = self.on_new_block

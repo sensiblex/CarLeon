@@ -21,5 +21,10 @@ class Settings(BaseSettings):
     PEERS_STORE_PATH: Path | None = None
     SYNC_POLL_SECONDS: float = Field(default=5.0, ge=0, le=3600)
 
+    # Консенсус: фиксированный лидер и кворум
+    LEADER_NODE_ID: str | None = None
+    CONSENSUS_QUORUM: int = Field(default=2, ge=1, le=100)
+    CONSENSUS_VOTE_TIMEOUT_SECONDS: float = Field(default=2.0, gt=0, le=60)
+
 
 settings = Settings()

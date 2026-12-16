@@ -3,6 +3,10 @@ import type {
   Block,
   BlockReceipt,
   ChainDump,
+  ConsensusProposal,
+  ConsensusRecord,
+  ConsensusRecordReceipt,
+  ConsensusStatus,
   Deal,
   DealCreate,
   InvalidBlockEvidence,
@@ -178,6 +182,30 @@ export const api = {
     request<{ tx_hash: string; block_index: number }>('/blockchain/status', {
       method: 'POST',
       body: { deal_id: dealId, status },
+      apiKey,
+    }),
+
+  // Консенсус
+  getConsensusStatus: (apiKey: string) =>
+    request<ConsensusStatus>('/network/consensus/status', { apiKey }),
+  getConsensusRecords: (apiKey: string) =>
+    request<{ records: ConsensusRecord[] }>('/network/consensus/records', { apiKey }),
+  getConsensusProposals: (apiKey: string) =>
+    request<{ proposals: ConsensusProposal[] }>('/network/consensus/proposals', { apiKey }),
+  submitConsensusRecord: (dealId: string, status: number, apiKey: string) =>
+    request<ConsensusRecordReceipt>('/network/consensus/records', {
+      method: 'POST',
+      body: { deal_id: dealId, status },
+      apiKey,
+    }),
+  createConsensusProposal: (apiKey: string) =>
+    request<{ proposal: ConsensusProposal; outcome: string }>('/network/consensus/proposals', {
+      method: 'POST',
+      apiKey,
+    }),
+  abortConsensusProposal: (proposalId: string, apiKey: string) =>
+    request<ConsensusProposal>(`/network/consensus/proposals/${encodeURIComponent(proposalId)}/abort`, {
+      method: 'POST',
       apiKey,
     }),
 

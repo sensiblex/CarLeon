@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ConsensusPanel } from '../components/ConsensusPanel'
 import { useApiKey } from '../context/ApiKeyContext'
 import { useAsync } from '../hooks/useAsync'
 import { ApiError, api } from '../services/api'
@@ -268,15 +269,24 @@ export function NetworkPage() {
 
   async function createBlock() {
     const dealId = `manual-${Date.now()}`
-    const created = await api.addStatusChange(dealId, 4, apiKey)
+    const receipt = await api.submitConsensusRecord(dealId, 4, apiKey)
     const chain = await api.getChain()
     setBlocks(chain.chain)
-    const block = chain.chain[created.block_index]
-    if (block) {
-      setSelectedHash(block.hash)
-      log('ok', `Создан блок #${block.index} hash=${shortHash(block.hash)} (запись ${block.transactions[0]?.deal_id}, статус ${block.transactions[0]?.status}). Push-уведомление ушло peers — они догонят автоматически.`)
+    const last = chain.chain.at(-1)
+    if (last) setSelectedHash(last.hash)
+    if (receipt.proposal) {
+      const p = receipt.proposal.proposal
+      log(
+        receipt.proposal.outcome === 'committed' ? 'ok' : 'warn',
+        `Запись ${receipt.record_id} → proposal #${p.index} (${p.proposal_id}): ${receipt.proposal.outcome}` +
+          (receipt.forwarded ? ` · переслана лидеру ${receipt.forwarded_to}` : ''),
+      )
     } else {
-      log('warn', `Запись добавлена (tx_hash=${shortHash(created.tx_hash)}), но блок не найден в цепочке`)
+      log(
+        'info',
+        `Запись ${receipt.record_id} принята` +
+          (receipt.forwarded ? ` и переслана лидеру ${receipt.forwarded_to}` : ' (pending)'),
+      )
     }
   }
 
@@ -399,6 +409,8 @@ export function NetworkPage() {
         )}
       </section>
 
+      <ConsensusPanel apiKey={apiKey} />
+
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-800">Известные peers</h2>
@@ -428,7 +440,7 @@ export function NetworkPage() {
           Обновить состояние и цепочку
         </button>
         <button className={btn} onClick={() => runAction('create', createBlock)} disabled={busy !== null}>
-          Добавить запись (новый блок)
+          Добавить запись (консенсус)
         </button>
         <button className={btn} onClick={() => runAction('syncall', async () => {
           const reports = await api.syncAllNow(apiKey)

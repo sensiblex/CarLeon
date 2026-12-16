@@ -20,7 +20,9 @@ Node B :8001, Node C :8002). Синхронизация автоматическ
 подробные ошибки целостности (dev/demo only).
 
 Архитектура: [network_architecture.md](network_architecture.md). Контракт:
-[network_protocol.md](network_protocol.md). Проверки:
+[network_protocol.md](network_protocol.md). Консенсус (лидер, proposal,
+голосование, кворум, commit): [consensus_protocol.md](consensus_protocol.md).
+Проверки:
 [network_test_scenarios.md](network_test_scenarios.md). Ручное тестирование
 и сценарий для демо: [network_manual_test.md](network_manual_test.md),
 автопрогон: `python scripts/network_manual_test.py`.
@@ -179,6 +181,7 @@ flowchart LR
 ├── docker-compose.yml  # node-a :8000, node-b :8001, node-c :8002, frontend :3001, postgres
 ├── network_architecture.md   # архитектура сетевого взаимодействия
 ├── network_protocol.md       # контракт API обмена блоками
+├── consensus_protocol.md     # протокол консенсуса (proposal/vote/commit)
 └── README.md           # Документация проекта
 ```
 
@@ -203,6 +206,7 @@ flowchart LR
 - [Аналитика](analytics.md)
 - [Сетевая архитектура](network_architecture.md)
 - [Сетевой протокол](network_protocol.md)
+- [Протокол консенсуса](consensus_protocol.md)
 - [Сетевые тестовые сценарии](network_test_scenarios.md)
 - [Ручное тестирование сети нод](network_manual_test.md)
 

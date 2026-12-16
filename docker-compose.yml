@@ -15,6 +15,7 @@ services:
       NETWORK_ID: carleon-demo-v1
       CHAIN_JSON_PATH: /app/data/blockchain.json
       SYNC_POLL_SECONDS: "5"
+      LEADER_NODE_ID: node-a
       PEERS_JSON: '[{"id":"node-b","url":"http://node-b:8000"},{"id":"node-c","url":"http://node-c:8000"}]'
     depends_on:
       postgres:
@@ -40,6 +41,7 @@ services:
       NETWORK_ID: carleon-demo-v1
       CHAIN_JSON_PATH: /app/data/blockchain.json
       SYNC_POLL_SECONDS: "5"
+      LEADER_NODE_ID: node-a
       PEERS_JSON: '[{"id":"node-a","url":"http://node-a:8000"},{"id":"node-c","url":"http://node-c:8000"}]'
     depends_on:
       node-a:
@@ -67,6 +69,7 @@ services:
       NETWORK_ID: carleon-demo-v1
       CHAIN_JSON_PATH: /app/data/blockchain.json
       SYNC_POLL_SECONDS: "5"
+      LEADER_NODE_ID: node-a
       PEERS_JSON: '[{"id":"node-a","url":"http://node-a:8000"},{"id":"node-b","url":"http://node-b:8000"}]'
     depends_on:
       node-a:
