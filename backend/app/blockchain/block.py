@@ -14,6 +14,7 @@ class Block:
     previous_hash: str
     timestamp: float = field(default_factory=time.time)
     hash: str = ""
+    consensus_certificate: dict | None = None
 
     def calculate_hash(self) -> str:
         payload = {
@@ -32,6 +33,7 @@ class Block:
             "previous_hash": self.previous_hash,
             "hash": self.hash,
             "transactions": [tx.to_dict() for tx in self.transactions],
+            "consensus_certificate": self.consensus_certificate,
         }
 
     @classmethod
@@ -42,4 +44,5 @@ class Block:
             previous_hash=data["previous_hash"],
             hash=data["hash"],
             transactions=[StatusChange.from_dict(tx) for tx in data["transactions"]],
+            consensus_certificate=data.get("consensus_certificate"),
         )

@@ -48,6 +48,14 @@ def delete_tracking_point(
     point = db.get(TrackingPoint, point_id)
     if not point or point.deal_id != deal.id:
         raise HTTPException(status_code=404, detail="Tracking point not found")
+    if point.tx_hash or point.block_index is not None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "tracking_point_has_immutable_record",
+                "message": "Нельзя удалить точку отслеживания, подтверждённую в блокчейне.",
+            },
+        )
     db.delete(point)
     db.commit()
     return {"success": True, "data": {"deleted": point_id}}

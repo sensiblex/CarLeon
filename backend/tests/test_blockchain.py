@@ -305,3 +305,21 @@ class TestStorageErrors:
         save_chain(make_chain(1), path)
         save_chain(make_chain(2), path)
         assert [p.name for p in tmp_path.iterdir()] == ["b.json"]
+
+def test_empty_peer_block_is_rejected():
+    from app.blockchain.chain import InvalidBlockError
+
+    chain = Blockchain()
+    block = Block(
+        index=1,
+        transactions=[],
+        previous_hash=chain.last_block.hash,
+        timestamp=123.0,
+    )
+    block.hash = block.calculate_hash()
+
+    with pytest.raises(InvalidBlockError) as error:
+        chain.append_peer_block(block)
+
+    assert any(item.type == "empty_block" for item in error.value.errors)
+    assert len(chain.chain) == 1

@@ -78,6 +78,8 @@ class Cluster:
             except Exception as error:  # noqa: BLE001 - имитация HTTP-слоя
                 return httpx.Response(500, json={"detail": {"message": str(error)}})
 
+        if path.endswith("/identity") and method == "GET":
+            return ok(node.consensus.public_identity())
         if path.endswith("/info") and method == "GET":
             return ok(node.info())
         if path.endswith("/notify") and method == "POST":
@@ -94,6 +96,10 @@ class Cluster:
             return call(node.consensus.receive_proposal, body)
         if path.endswith("/consensus/commits/receive") and method == "POST":
             return call(node.consensus.receive_commit, body)
+        if path.endswith("/consensus/election/request-vote") and method == "POST":
+            return call(node.consensus.receive_vote_request, body)
+        if path.endswith("/consensus/election/heartbeat") and method == "POST":
+            return call(node.consensus.receive_heartbeat, body)
         return httpx.Response(404, json={"detail": {"message": "unknown route"}})
 
     def height(self, nid: str) -> int:
@@ -175,6 +181,44 @@ def test_invalid_proposal_is_rejected_with_reason(tmp_path):
     stored = cluster.nodes["node-b"].consensus.store.proposals["manual-bad-1"]
     assert stored["status"] == "rejected"
     assert cluster.height("node-b") == 0
+
+
+def test_proposal_from_wrong_leader_is_rejected(tmp_path):
+    cluster = Cluster(tmp_path)
+    proposal = _valid_proposal_for(cluster.nodes["node-b"], "wrong-leader")
+    proposal["leader_id"] = "attacker"
+
+    with pytest.raises(ConsensusError) as error:
+        cluster.nodes["node-b"].consensus.receive_proposal({"proposal": proposal})
+
+    assert error.value.code == "invalid_proposal_leader"
+    assert error.value.status_code == 403
+    assert "manual-wrong-leader" not in cluster.nodes["node-b"].consensus.store.proposals
+    assert cluster.height("node-b") == 0
+
+
+def test_proposal_id_cannot_be_reused_for_another_block(tmp_path):
+    cluster = Cluster(tmp_path)
+    node = cluster.nodes["node-b"]
+    first = _valid_proposal_for(node, "immutable-first")
+    vote = node.consensus.receive_proposal({"proposal": first})
+    assert vote["decision"] == "accept"
+
+    second_chain = Blockchain()
+    second_block = second_chain.add_block(
+        [StatusChange(deal_id="immutable-second", status=5)]
+    )
+    changed = dict(first)
+    changed["block"] = second_block.to_dict()
+    changed["index"] = second_block.index
+
+    with pytest.raises(ConsensusError) as error:
+        node.consensus.receive_proposal({"proposal": changed})
+
+    assert error.value.code == "proposal_id_conflict"
+    stored = node.consensus.store.proposals[first["proposal_id"]]
+    assert stored["block"]["hash"] == first["block"]["hash"]
+    assert len(node.chain.chain) == 1
 
 
 def test_two_active_proposals_for_same_position_conflict(tmp_path):
@@ -289,12 +333,74 @@ def test_commit_is_idempotent(tmp_path):
         "proposal_id": proposal["proposal_id"],
         "leader_id": "node-a",
         "block": proposal_block(cluster, proposal["proposal_id"]),
+        "votes": cluster.nodes["node-a"].consensus.store.proposals[
+            proposal["proposal_id"]
+        ]["votes"],
     }
     first = cluster.nodes["node-b"].consensus.receive_commit(payload)
     second = cluster.nodes["node-b"].consensus.receive_commit(payload)
     assert first["accepted"] is True
     assert second["status"] == "already_committed"
     assert cluster.height("node-b") == 1
+
+
+def test_leader_rejects_vote_claiming_another_node_identity(tmp_path):
+    cluster = Cluster(tmp_path)
+    leader = cluster.nodes["node-a"].consensus
+    proposal = {
+        "proposal_id": "spoofed-vote",
+        "leader_id": "node-a",
+        "index": 1,
+        "block": {},
+        "votes": {
+            "node-a": {
+                "node_id": "node-a",
+                "proposal_id": "spoofed-vote",
+                "decision": "accept",
+            }
+        },
+        "vote_errors": {},
+    }
+
+    original_request = cluster.nodes["node-a"]._request
+    def spoofed_request(peer, method, path, payload=None, timeout=None):
+        if path.endswith("/consensus/proposals/receive"):
+            return {"data": {
+                "node_id": "node-c",
+                "proposal_id": "spoofed-vote",
+                "decision": "accept",
+            }}
+        return original_request(peer, method, path, payload, timeout=timeout)
+
+    cluster.nodes["node-a"]._request = spoofed_request
+    leader._collect_votes(proposal)
+
+    assert "node-b" not in proposal["votes"]
+    assert proposal["vote_errors"]["node-b"] == "invalid_vote_response"
+
+
+def test_commit_rejected_without_quorum_certificate(tmp_path):
+    cluster = Cluster(tmp_path)
+    node_b = cluster.nodes["node-b"]
+    proposal = _valid_proposal_for(node_b, "no-cert")
+    node_b.consensus.receive_proposal({"proposal": proposal})
+
+    payload = {
+        "proposal_id": proposal["proposal_id"],
+        "leader_id": "node-a",
+        "block": proposal["block"],
+        "votes": {
+            "node-a": {
+                "node_id": "node-a",
+                "proposal_id": proposal["proposal_id"],
+                "decision": "accept",
+            }
+        },
+    }
+    with pytest.raises(ConsensusError) as error:
+        node_b.consensus.receive_commit(payload)
+    assert error.value.code == "local_vote_missing_from_certificate"
+    assert cluster.height("node-b") == 0
 
 
 def proposal_block(cluster, proposal_id):
@@ -360,19 +466,36 @@ def test_duplicate_pending_record_is_deduplicated(tmp_path):
     assert len(leader.store.records) == 1
 
 
-def test_proposal_marked_committed_when_block_arrives_via_sync(tmp_path):
-    """Блок доехал обычной синхронизацией без commit-уведомления."""
+def test_syncing_block_does_not_mark_proposal_committed_without_commit(tmp_path):
+    """Синхронизация блока не доказывает, что proposal получил quorum."""
     cluster = Cluster(tmp_path)
     node_b = cluster.nodes["node-b"]
     proposal = _valid_proposal_for(node_b, "sync-1")
     node_b.consensus.receive_proposal({"proposal": proposal})
 
-    node_b.blockchain_service.accept_peer_block(Block.from_dict(proposal["block"]))
+    with pytest.raises(PermissionError):
+        node_b.blockchain_service.accept_peer_block(Block.from_dict(proposal["block"]))
     node_b.consensus.check_timeouts()
 
     stored = node_b.consensus.store.proposals[proposal["proposal_id"]]
+    assert stored["status"] == "proposed"
+    assert stored["commit"] is None
+
+    # Только валидное commit-сообщение от настроенного лидера завершает proposal.
+    result = node_b.consensus.receive_commit({
+        "proposal_id": proposal["proposal_id"],
+        "leader_id": "node-a",
+        "block": proposal["block"],
+        "votes": {
+            "node-a": cluster.nodes["node-a"].consensus._signed_vote(
+                "node-a", proposal["proposal_id"], "accept", "leader_self_vote"
+            ),
+            "node-b": node_b.consensus.store.proposals[proposal["proposal_id"]]["votes"]["node-b"],
+        },
+    })
+    assert result["status"] == "committed"
     assert stored["status"] == "committed"
-    assert stored["commit"]["recovered"] is True
+    assert len(node_b.chain.chain) == 2
 
 
 def test_submit_does_not_block_voting_on_sender(tmp_path):
@@ -439,3 +562,188 @@ def test_consensus_api_requires_key(client):
         client.post(f"{CONSENSUS}/records", json={"deal_id": "d", "status": 1}).status_code
         == 401
     )
+
+
+def test_quorum_can_commit_despite_one_reject_vote(tmp_path):
+    cluster = Cluster(tmp_path)
+    node_c = cluster.nodes["node-c"].consensus
+    node_c.receive_proposal = lambda payload: node_c._signed_vote(
+        "node-c", payload["proposal"]["proposal_id"], "reject", "temporary_policy_reject"
+    )
+
+    receipt = cluster.nodes["node-a"].consensus.submit_record(
+        {"deal_id": "majority-wins", "status": 2}
+    )
+
+    assert receipt["proposal"]["outcome"] == "committed"
+    assert cluster.height("node-a") == 1
+    assert cluster.height("node-b") == 1
+
+
+
+def test_proposal_with_mismatched_quorum_is_rejected(tmp_path):
+    cluster = Cluster(tmp_path)
+    proposal = _valid_proposal_for(cluster.nodes["node-b"], "wrong-quorum")
+    proposal["quorum"] = 1
+
+    with pytest.raises(ConsensusError) as error:
+        cluster.nodes["node-b"].consensus.receive_proposal({"proposal": proposal})
+
+    assert error.value.code == "quorum_mismatch"
+    assert "manual-wrong-quorum" not in cluster.nodes["node-b"].consensus.store.proposals
+
+
+def test_direct_record_is_disabled_when_consensus_is_attached(tmp_path):
+    cluster = Cluster(tmp_path)
+    service = cluster.nodes["node-a"].blockchain_service
+
+    with pytest.raises(RuntimeError, match="Прямое создание блоков отключено"):
+        service.record("bypass-consensus", 4)
+
+    assert len(service.chain.chain) == 1
+
+
+def test_submit_record_refuses_to_create_block_without_consensus(tmp_path):
+    service = BlockchainService(tmp_path / "standalone" / "chain.json")
+
+    with pytest.raises(RuntimeError, match="Консенсус не подключён"):
+        service.submit_record("no-consensus", 4)
+
+    assert len(service.chain.chain) == 1
+
+
+def test_ed25519_vote_signature_detects_tampering(tmp_path):
+    cluster = Cluster(tmp_path)
+    signer = cluster.nodes["node-b"].consensus
+    verifier = cluster.nodes["node-a"].consensus
+    vote = signer._signed_vote("node-b", "proposal-sign", "accept", "validated")
+    assert verifier._valid_signed_vote("node-b", vote, "proposal-sign") is True
+    tampered = dict(vote)
+    tampered["decision"] = "reject"
+    assert verifier._valid_signed_vote("node-b", tampered, "proposal-sign") is False
+    assert verifier._valid_signed_vote("node-b", vote, "another-proposal") is False
+
+
+def test_majority_election_replaces_unavailable_leader(tmp_path):
+    cluster = Cluster(tmp_path)
+    result = cluster.nodes["node-b"].consensus.start_election()
+    assert result["elected"] is True
+    assert result["votes"] >= 2
+    assert cluster.nodes["node-a"].consensus.leader_id == "node-b"
+    assert cluster.nodes["node-b"].consensus.leader_id == "node-b"
+    assert cluster.nodes["node-c"].consensus.leader_id == "node-b"
+    assert all(node.consensus.current_term == 1 for node in cluster.nodes.values())
+
+
+def test_node_cannot_vote_twice_in_same_term(tmp_path):
+    cluster = Cluster(tmp_path)
+    node = cluster.nodes["node-c"].consensus
+    first = node.receive_vote_request(cluster.nodes["node-a"].consensus._signed_control({
+        "term": 4, "candidate_id": "node-a", "last_log_index": 0,
+        "last_log_hash": node._head_hash(),
+    }))
+    second = node.receive_vote_request(cluster.nodes["node-b"].consensus._signed_control({
+        "term": 4, "candidate_id": "node-b", "last_log_index": 0,
+        "last_log_hash": node._head_hash(),
+    }))
+    assert first["granted"] is True
+    assert second["granted"] is False
+    assert node.voted_for == "node-a"
+
+
+def test_election_requires_majority(tmp_path):
+    cluster = Cluster(tmp_path)
+    cluster.down.update({"node-a", "node-c"})
+    result = cluster.nodes["node-b"].consensus.start_election()
+    assert result["elected"] is False
+    assert result["votes"] == 1
+    assert cluster.nodes["node-b"].consensus.leader_id is None
+
+
+def test_election_term_and_vote_survive_service_restart(tmp_path):
+    cluster = Cluster(tmp_path)
+    node_c = cluster.nodes["node-c"]
+    signed_request = cluster.nodes["node-a"].consensus._signed_control({
+        "term": 7,
+        "candidate_id": "node-a",
+        "last_log_index": len(node_c.chain.chain) - 1,
+        "last_log_hash": node_c.chain.last_block.hash,
+    })
+    assert node_c.consensus.receive_vote_request(signed_request)["granted"] is True
+
+    restarted = NetworkService(
+        node_c.blockchain_service,
+        node_id="node-c",
+        network_id="test-net",
+        peers_json=json.dumps([
+            {"id": "node-a", "url": "http://node-a:8000"},
+            {"id": "node-b", "url": "http://node-b:8000"},
+        ]),
+        api_key="k",
+        peers_path=tmp_path / "node-c" / "peers-restarted.json",
+        leader_id="node-a",
+        consensus_quorum=2,
+        transport=httpx.MockTransport(cluster._dispatch),
+    )
+    assert restarted.consensus.current_term == 7
+    assert restarted.consensus.voted_for == "node-a"
+
+
+def test_election_rejects_spoofed_candidate_identity(tmp_path):
+    cluster = Cluster(tmp_path)
+    receiver = cluster.nodes["node-c"].consensus
+    forged = cluster.nodes["node-b"].consensus._signed_control({
+        "term": 3,
+        "candidate_id": "node-a",
+        "last_log_index": 0,
+        "last_log_hash": receiver._head_hash(),
+    })
+    with pytest.raises(ConsensusError):
+        receiver.receive_vote_request(forged)
+
+
+def test_heartbeat_requires_majority_certificate(tmp_path):
+    cluster = Cluster(tmp_path)
+    sender = cluster.nodes["node-c"].consensus
+    forged = sender._signed_control({"term": 2, "leader_id": "node-c", "election_certificate": {}})
+    with pytest.raises(ConsensusError) as error:
+        cluster.nodes["node-a"].consensus.receive_heartbeat(forged)
+    assert error.value.code == "invalid_leader_certificate"
+
+
+def test_peer_public_key_is_pinned_and_rotation_is_rejected(tmp_path, monkeypatch):
+    cluster = Cluster(tmp_path)
+    verifier = cluster.nodes["node-a"].consensus
+    signer = cluster.nodes["node-b"].consensus
+    vote = signer._signed_vote("node-b", "pin-test", "accept", "test")
+    assert verifier._valid_signed_vote("node-b", vote, "pin-test") is True
+    monkeypatch.setattr(verifier.network, "peer_identity", lambda peer_id: {
+        "node_id": peer_id,
+        "public_key": cluster.nodes["node-c"].consensus.identity.public_key_b64,
+    })
+    assert verifier._valid_signed_vote("node-b", vote, "pin-test") is False
+
+
+def test_maintenance_triggers_election_after_leader_timeout(tmp_path):
+    cluster = Cluster(tmp_path)
+    candidate = cluster.nodes["node-b"].consensus
+    candidate.last_leader_contact = time.time() - 120
+
+    candidate.maintain_leadership()
+
+    assert candidate.leader_id == "node-b"
+    assert candidate.current_term == 1
+    assert cluster.nodes["node-c"].consensus.leader_id == "node-b"
+
+
+def test_node_identity_key_is_stable_across_restart(tmp_path):
+    from app.consensus.identity import NodeIdentity
+
+    key_path = tmp_path / "node_identity.json"
+    first = NodeIdentity(key_path)
+    first_signature = first.sign_message({"purpose": "persistence-check"})
+
+    restarted = NodeIdentity(key_path)
+
+    assert restarted.public_key_b64 == first.public_key_b64
+    assert NodeIdentity.verify_vote(first_signature, restarted.public_key_b64)

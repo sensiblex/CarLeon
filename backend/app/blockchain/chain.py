@@ -80,6 +80,13 @@ class Blockchain:
                 actual=block.hash,
             )]
 
+        if not block.transactions:
+            errors.append(ChainError(
+                "empty_block",
+                "пустой блок не может быть добавлен в цепочку",
+                block_index=block.index,
+            ))
+
         expected_index = len(self.chain)
         if block.index != expected_index:
             errors.append(ChainError(

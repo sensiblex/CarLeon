@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,10 +21,20 @@ class Settings(BaseSettings):
     PEERS_STORE_PATH: Path | None = None
     SYNC_POLL_SECONDS: float = Field(default=5.0, ge=0, le=3600)
 
-    # Консенсус: фиксированный лидер и кворум
+    # Начальный лидер сети и размер кворума; после выборов лидер может измениться
     LEADER_NODE_ID: str | None = None
     CONSENSUS_QUORUM: int = Field(default=2, ge=1, le=100)
     CONSENSUS_VOTE_TIMEOUT_SECONDS: float = Field(default=2.0, gt=0, le=60)
+
+
+    @model_validator(mode="after")
+    def validate_security_configuration(self):
+        if self.APP_ENV.lower() in {"prod", "production"}:
+            if self.API_KEY == "change-me" or len(self.API_KEY) < 24:
+                raise ValueError(
+                    "В production необходимо задать API_KEY длиной не менее 24 символов"
+                )
+        return self
 
 
 settings = Settings()

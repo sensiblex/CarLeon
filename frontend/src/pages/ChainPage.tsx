@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 import { buttonClass, Card, ErrorBox, Spinner } from '../components/ui'
 import { useApiKey } from '../context/ApiKeyContext'
@@ -48,11 +49,10 @@ function ErrorDetails({ error }: { error: ChainError }) {
 function ReportView({ title, report }: { title: string; report: ValidationReport }) {
   return (
     <div
-      className={`rounded-lg border px-4 py-3 text-sm ${
-        report.valid
+      className={`rounded-lg border px-4 py-3 text-sm ${report.valid
           ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
           : 'border-red-200 bg-red-50 text-red-800'
-      }`}
+        }`}
     >
       <p className="font-semibold">
         {title}: {report.valid ? 'всё в порядке' : `найдено проблем — ${report.errors.length}`}
@@ -103,10 +103,6 @@ export function ChainPage() {
   }
 
   async function runTamper() {
-    if (!apiKey) {
-      setDemoError('Укажите API-ключ в правом верхнем углу (для docker-compose: change-me).')
-      return
-    }
     if (blockIndex === null) return
     setDemoBusy(true)
     setDemoError(null)
@@ -123,10 +119,6 @@ export function ChainPage() {
   }
 
   async function runRestore() {
-    if (!apiKey) {
-      setDemoError('Укажите API-ключ в правом верхнем углу (для docker-compose: change-me).')
-      return
-    }
     setDemoBusy(true)
     setDemoError(null)
     try {
@@ -172,10 +164,6 @@ export function ChainPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="font-semibold">Учебная порча данных</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Меняет блок только в памяти сервера — файл цепочки не трогается,
-                после перезапуска ноды данные снова целые. Доступно при APP_ENV=dev/demo.
-              </p>
             </div>
             {tampered && (
               <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-800">
@@ -184,10 +172,10 @@ export function ChainPage() {
             )}
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1.4fr_auto_auto] sm:items-end">
-            <label className="text-xs font-medium text-slate-600">
+            <label className="flex flex-col text-xs font-medium text-slate-600">
               Блок
               <select
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 value={selectedBlock}
                 onChange={(e) => setBlockIndex(Number(e.target.value))}
               >
@@ -197,11 +185,12 @@ export function ChainPage() {
                   </option>
                 ))}
               </select>
+              <span className="mt-1 block min-h-4 text-[11px] text-transparent">.</span>
             </label>
-            <label className="text-xs font-medium text-slate-600">
+            <label className="flex flex-col text-xs font-medium text-slate-600">
               Что изменить
               <select
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 value={mutation}
                 onChange={(e) => setMutation(e.target.value)}
               >
@@ -209,7 +198,7 @@ export function ChainPage() {
                   <option key={m.value} value={m.value}>{m.label}</option>
                 ))}
               </select>
-              <span className="mt-1 block text-[11px] font-normal text-slate-400">
+              <span className="mt-1 block min-h-4 text-[11px] font-normal text-slate-400">
                 {MUTATIONS.find((m) => m.value === mutation)?.hint}
               </span>
             </label>

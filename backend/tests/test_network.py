@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 
 from app.api import deps
 from app.blockchain import Blockchain, StatusChange
@@ -15,7 +16,18 @@ BASE = "/api/v1/network"
 
 def make_block() -> Block:
     chain = Blockchain()
-    return chain.add_block([StatusChange(deal_id="network-test", status=4)])
+    block = chain.add_block([StatusChange(deal_id="network-test", status=4)])
+    block.consensus_certificate = {
+        "proposal_id": "network-test-proposal",
+        "leader_id": "node-local",
+        "quorum": 1,
+        "block_hash": block.hash,
+        "index": block.index,
+        "votes": {"node-local": deps.get_network_service().consensus._signed_vote(
+            "node-local", "network-test-proposal", "accept", "leader_self_vote"
+        )},
+    }
+    return block
 
 
 def test_genesis_is_identical_for_independent_nodes(tmp_path):
@@ -77,6 +89,8 @@ def test_block_with_wrong_previous_hash_is_rejected(client):
     block = make_block()
     block.previous_hash = "f" * 64
     block.hash = block.calculate_hash()
+    block.consensus_certificate["block_hash"] = block.hash
+    block.consensus_certificate["index"] = block.index
 
     response = client.post(
         f"{BASE}/blocks",
@@ -96,6 +110,8 @@ def test_block_with_wrong_index_is_rejected(client):
     block = make_block()
     block.index = 4
     block.hash = block.calculate_hash()
+    block.consensus_certificate["block_hash"] = block.hash
+    block.consensus_certificate["index"] = block.index
 
     response = client.post(
         f"{BASE}/blocks",
@@ -146,6 +162,7 @@ def test_two_nodes_send_fetch_and_reject_invalid_block(tmp_path):
         network_id="classroom-v1",
         peers_json="[]",
         api_key="demo-key",
+        leader_id="node-b",
     )
 
     def handle_peer_request(request: httpx.Request) -> httpx.Response:
@@ -186,8 +203,15 @@ def test_two_nodes_send_fetch_and_reject_invalid_block(tmp_path):
         api_key="demo-key",
         transport=httpx.MockTransport(handle_peer_request),
     )
-    _, block_index = node_a.record("proof-123", 4)
-    block = node_a.chain.chain[block_index]
+    block = node_a.chain.add_block([StatusChange(deal_id="proof-123", status=4)])
+    block.consensus_certificate = {
+        "proposal_id": "proof-123-proposal", "leader_id": "node-b", "quorum": 1,
+        "block_hash": block.hash, "index": block.index,
+        "votes": {"node-b": receiver.consensus._signed_vote(
+            "node-b", "proof-123-proposal", "accept", "leader_self_vote"
+        )},
+    }
+    node_a.persist()
 
     receipt = sender.send_block("node-b", block.hash)
     fetched = sender.peer_block("node-b", block.hash)
@@ -203,11 +227,9 @@ def test_two_nodes_send_fetch_and_reject_invalid_block(tmp_path):
     rejection = sender.probe_invalid_block("node-b")
     after = receiver.info()
     assert rejection["accepted"] is False
-    assert rejection["error"]["code"] == "invalid_block"
-    assert any(
-        item["type"] == "block_hash_mismatch"
-        for item in rejection["error"]["errors"]
-    )
+    # Без подлинного сертификата подписи узел отклоняет пакет ещё до
+    # проверки содержимого блока.
+    assert rejection["error"]["code"] in {"invalid_consensus_certificate", "insufficient_quorum_certificate"}
     assert rejection["receiver_unchanged"] is True
     assert after["block_count"] == before["block_count"]
     assert after["head_hash"] == before["head_hash"]
@@ -256,22 +278,11 @@ def test_forward_block_sends_arbitrary_payload_to_peer(tmp_path):
 
     # Валидный блок, собранный вручную (не из цепочки node_a)
     valid = make_block().to_dict()
-    receipt = sender.forward_block("node-b", valid)
-    assert receipt["accepted"] is True
-    assert receipt["hash"] == valid["hash"]
-    assert node_b.chain.last_block.hash == valid["hash"]
-
-    # Поддельный блок: peer отклоняет, ошибка пробрасывается с деталями
-    tampered = dict(valid)
-    tampered["hash"] = "0" * 64
-    try:
-        sender.forward_block("node-b", tampered)
-    except PeerNetworkError as error:
-        assert error.status_code == 422
-        assert error.code == "invalid_block"
-        assert error.details["errors"]
-    else:
-        raise AssertionError("tampered block must be rejected by peer")
+    valid["consensus_certificate"] = None
+    with pytest.raises(PeerNetworkError) as error:
+        sender.forward_block("node-b", valid)
+    assert error.value.code == "missing_consensus_certificate"
+    assert len(node_b.chain.chain) == 1
 
 
 def test_peer_with_different_genesis_is_not_used(tmp_path):

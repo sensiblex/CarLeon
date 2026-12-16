@@ -41,6 +41,8 @@ def node_handler(svc: NetworkService):
         rel = path[len(prefix):] if path.startswith(prefix) else path
         method = request.method
 
+        if rel == "/identity" and method == "GET":
+            return ok(svc.consensus.public_identity())
         if rel in {"/info", "/chain/info"} and method == "GET":
             return ok(svc.info())
         if rel == "/chain/head" and method == "GET":
@@ -127,6 +129,8 @@ class Network:
                 timeout_seconds=1.0,
                 transport=transport,
                 sync_poll_seconds=0,
+                leader_id="node-a",
+                consensus_quorum=2,
             )
             # Отключаем авто-push внутри record(): тесты управляют им явно
             chain.on_new_block = None
@@ -140,7 +144,24 @@ class Network:
     def add_blocks(self, node_id: str, count: int, deal_prefix: str = "deal") -> None:
         chain = self.chains[node_id]
         for i in range(count):
-            chain.record(f"{deal_prefix}-{node_id}-{i}", 4)
+            block = chain.chain.add_block([StatusChange(deal_id=f"{deal_prefix}-{node_id}-{i}", status=4)])
+            block.consensus_certificate = {
+                "proposal_id": f"fixture-{node_id}-{i}",
+                "leader_id": "node-a",
+                "quorum": 2,
+                "block_hash": block.hash,
+                "index": block.index,
+                "votes": {
+                    "node-a": self.services["node-a"].consensus._signed_vote(
+                        "node-a", f"fixture-{node_id}-{i}", "accept", "fixture"
+                    ),
+                    "node-b": self.services["node-b"].consensus._signed_vote(
+                        "node-b", f"fixture-{node_id}-{i}", "accept", "fixture"
+                    ),
+                },
+            }
+            chain.persist()
+            chain._emit_new_block(block)
 
     def height(self, node_id: str) -> int:
         return len(self.chains[node_id].chain.chain) - 1
@@ -379,3 +400,14 @@ def test_range_endpoints(network):
 
     remote = network.node("node-b").peer_blocks("node-a", 0, 3)
     assert len(remote) == 4  # genesis + 3
+
+
+def test_sync_refuses_peer_with_invalid_chain(network):
+    network.add_blocks("node-a", 1)
+    network.chains["node-a"].chain.chain[1].transactions[0].status = 9
+
+    report = network.node("node-b").sync_peer("node-a")
+
+    assert report["state"] == "incompatible"
+    assert report["blocks_received"] == 0
+    assert network.height("node-b") == 0

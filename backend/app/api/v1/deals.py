@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db_session
+from app.api.deps import get_blockchain_service, get_db_session
 from app.core.security import require_api_key
 from app.schemas.deal import DealCreate, DealRead
+from app.services.blockchain_service import BlockchainService
 from app.services import deal_service
 
 router = APIRouter()
@@ -45,9 +46,18 @@ def get_deal_by_track_code(
 def delete_deal(
     track_code: str,
     db: Session = Depends(get_db_session),
+    blockchain: BlockchainService = Depends(get_blockchain_service),
     _: None = Depends(require_api_key),
 ):
     deal = deal_service.get_deal_by_track_code(db, track_code)
-    db.delete(deal)          # cascade удалит tracking_points (ondelete="CASCADE")
+    if blockchain.deal_history(str(deal.id)):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "deal_has_immutable_history",
+                "message": "Нельзя удалить сделку: для неё уже существуют записи в неизменяемой цепочке блоков.",
+            },
+        )
+    db.delete(deal)
     db.commit()
     return {"success": True, "data": {"deleted": track_code}}

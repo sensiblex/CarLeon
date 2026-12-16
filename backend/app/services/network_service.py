@@ -128,6 +128,14 @@ class NetworkService:
 
     # ---------- базовое состояние ----------
 
+    def peer_identity(self, peer_id: str) -> dict:
+        peer = self._peer(peer_id)
+        response = self._request(peer, "GET", "/identity")
+        data = response.get("data")
+        if not isinstance(data, dict) or data.get("node_id") != peer_id or not isinstance(data.get("public_key"), str):
+            raise PeerNetworkError("Некорректная криптографическая идентичность узла", code="invalid_peer_identity")
+        return data
+
     def info(self) -> dict:
         blocks = self.chain.chain
         head = blocks[-1] if blocks else None
@@ -251,6 +259,7 @@ class NetworkService:
             remote_info.get("node_id") != peer_id
             or remote_info.get("network_id") != self.network_id
             or remote_info.get("genesis_hash") != local_info["genesis_hash"]
+            or remote_info.get("valid") is not True
         ):
             raise PeerNetworkError(
                 f"Ответ узла '{peer_id}' не совпадает с ожидаемой идентичностью/сетью/genesis",
@@ -263,6 +272,7 @@ class NetworkService:
                     "peer_network_id": remote_info.get("network_id"),
                     "local_genesis_hash": local_info["genesis_hash"],
                     "peer_genesis_hash": remote_info.get("genesis_hash"),
+                    "peer_chain_valid": remote_info.get("valid"),
                 },
             )
 
@@ -306,6 +316,7 @@ class NetworkService:
                 remote_info.get("node_id") == peer_id
                 and remote_info.get("network_id") == self.network_id
                 and remote_info.get("genesis_hash") == local_info["genesis_hash"]
+                and remote_info.get("valid") is True
             )
             self._record_remote_seen(
                 peer_id, remote_info, reachable=True, compatible=compatible
@@ -467,7 +478,15 @@ class NetworkService:
                 code="invalid_block_format",
             ) from error
 
-        self.blockchain_service.accept_peer_block(block)
+        try:
+            self.consensus.verify_sync_certificate(block)
+        except Exception as error:
+            if isinstance(error, PeerNetworkError):
+                raise
+            raise PeerNetworkError(
+                str(error), status_code=409, code=getattr(error, "code", "invalid_consensus_certificate")
+            ) from error
+        self.blockchain_service.accept_peer_block(block, consensus_verified=True)
         return {
             "accepted": True,
             "node_id": self.node_id,
@@ -628,7 +647,8 @@ class NetworkService:
                     "error": f"некорректная структура блока: {error}",
                 }
             try:
-                self.blockchain_service.accept_peer_block(block)
+                self.consensus.verify_sync_certificate(block)
+                self.blockchain_service.accept_peer_block(block, consensus_verified=True)
                 received += 1
             except InvalidBlockError as error:
                 already = bool(error.errors) and all(
@@ -638,10 +658,14 @@ class NetworkService:
                     skipped += 1
                     continue
                 return {
-                    "received": received,
-                    "skipped": skipped,
+                    "received": received, "skipped": skipped,
                     "error": str(error),
                     "errors": [item.to_dict() for item in error.errors],
+                }
+            except Exception as error:
+                return {
+                    "received": received, "skipped": skipped,
+                    "error": f"consensus_certificate_rejected: {error}",
                 }
         return {"received": received, "skipped": skipped, "error": None}
 
@@ -825,6 +849,10 @@ class NetworkService:
     def _poll_loop(self) -> None:
         while not self._stop_event.wait(self.sync_poll_seconds):
             try:
+                self.consensus.maintain_leadership()
+            except Exception:
+                logger.exception("consensus leadership maintenance failed")
+            try:
                 self.sync_all()
             except Exception:
                 logger.exception("periodic sync failed")
@@ -861,6 +889,23 @@ class NetworkService:
         candidate.hash = "0" * 64
         if candidate.hash == candidate.calculate_hash():
             candidate.hash = "f" * 64
+        # Демонстрационный запрос должен пройти проверку сертификата, чтобы
+        # тестировать именно отклонение повреждённого хэша блока.
+        proposal_id = f"invalid-probe-{self.node_id}-{peer_id}"
+        candidate.consensus_certificate = {
+            "proposal_id": proposal_id,
+            "leader_id": peer_id,
+            "quorum": 1,
+            "block_hash": candidate.hash,
+            "index": candidate.index,
+            "votes": {
+                peer_id: {
+                    "node_id": peer_id,
+                    "proposal_id": proposal_id,
+                    "decision": "accept",
+                }
+            },
+        }
         try:
             self._request(
                 peer,
@@ -869,7 +914,9 @@ class NetworkService:
                 {"block": candidate.to_dict()},
             )
         except PeerNetworkError as error:
-            if error.status_code == 422 and error.code == "invalid_block":
+            if (error.status_code == 422 and error.code == "invalid_block") or error.code in {
+                "invalid_consensus_certificate", "insufficient_quorum_certificate"
+            }:
                 after_response = self._request(peer, "GET", "/info")
                 remote_after = after_response.get("data", {})
                 unchanged = (
@@ -880,7 +927,7 @@ class NetworkService:
                     "accepted": False,
                     "peer_id": peer_id,
                     "rejected_hash": candidate.hash,
-                    "error": error.details,
+                    "error": error.details or {"code": error.code, "message": error.message},
                     "receiver_before": remote_before,
                     "receiver_after": remote_after,
                     "receiver_unchanged": unchanged,

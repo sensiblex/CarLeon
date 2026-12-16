@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from 'react'
 import { ConsensusPanel } from '../components/ConsensusPanel'
 import { useApiKey } from '../context/ApiKeyContext'
@@ -108,9 +109,8 @@ function PeerCard({
   const state = peer.sync_state ?? 'unknown'
   return (
     <section
-      className={`cursor-pointer rounded-xl border p-4 shadow-sm transition ${
-        selected ? 'border-brand-400 bg-brand-50/40' : 'border-slate-200 bg-white hover:border-slate-300'
-      }`}
+      className={`cursor-pointer rounded-xl border p-4 shadow-sm transition ${selected ? 'border-brand-400 bg-brand-50/40' : 'border-slate-200 bg-white hover:border-slate-300'
+        }`}
       onClick={onSelect}
     >
       <div className="flex items-center justify-between gap-2">
@@ -217,10 +217,6 @@ export function NetworkPage() {
 
   async function runAction(id: string, fn: () => Promise<void>) {
     if (busy) return
-    if (!apiKey) {
-      log('err', 'Сначала укажите API-ключ в правом верхнем углу (для Compose: change-me).')
-      return
-    }
     setBusy(id)
     try {
       await fn()
@@ -279,13 +275,13 @@ export function NetworkPage() {
       log(
         receipt.proposal.outcome === 'committed' ? 'ok' : 'warn',
         `Запись ${receipt.record_id} → proposal #${p.index} (${p.proposal_id}): ${receipt.proposal.outcome}` +
-          (receipt.forwarded ? ` · переслана лидеру ${receipt.forwarded_to}` : ''),
+        (receipt.forwarded ? ` · переслана лидеру ${receipt.forwarded_to}` : ''),
       )
     } else {
       log(
         'info',
         `Запись ${receipt.record_id} принята` +
-          (receipt.forwarded ? ` и переслана лидеру ${receipt.forwarded_to}` : ' (pending)'),
+        (receipt.forwarded ? ` и переслана лидеру ${receipt.forwarded_to}` : ' (pending)'),
       )
     }
   }
@@ -343,9 +339,9 @@ export function NetworkPage() {
     if (!selectedBlock) throw new Error('Нет выбранного блока')
     try {
       await api.receiveBlock(selectedBlock)
-      log('err', 'Нода приняла блок БЕЗ API-ключа — это сбой!')
+      log('err', 'Нода приняла блок без авторизации — это сбой!')
     } catch (err) {
-      log('ok', `POST /blocks без X-API-Key → ${errorSummary(err)}`)
+      log('ok', `Запрос без авторизации → ${errorSummary(err)}`)
     }
   }
 
@@ -369,23 +365,20 @@ export function NetworkPage() {
     )
   }
 
-  const selectedIndex = blocks.findIndex((b) => b.hash === selectedBlock?.hash)
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Сеть нод</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Три независимые ноды с автоматической синхронизацией: новая запись запускает
-          push-уведомление, а фоновый опрос (pull) догоняет отставшие цепочки.
-          Выберите ноду в шапке, чтобы смотреть её состояние. Журнал ниже показывает
-          ручные сценарии и ошибки.
+          Состояние трёх нод, консенсус и синхронизация блокчейна.
+          Выберите активную ноду в шапке.
         </p>
       </div>
 
       {overview.error && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {overview.error} Проверьте API-ключ (для локального Compose: <code>change-me</code>).
+          {overview.error}
         </div>
       )}
 
@@ -435,7 +428,7 @@ export function NetworkPage() {
         </div>
       </section>
 
-      <ActionGroup title="Данные">
+      <ActionGroup title="Основные действия">
         <button className={btnPrimary} onClick={() => runAction('refresh', refreshNodes)} disabled={busy !== null || overview.loading}>
           Обновить состояние и цепочку
         </button>
@@ -467,6 +460,11 @@ export function NetworkPage() {
         </div>
       </ActionGroup>
 
+      <details className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+          Дополнительные сетевые проверки
+        </summary>
+        <div className="mt-4 space-y-4">
       <ActionGroup title={`Операции с peer: ${peerId ?? '—'}`}>
         <button className={btn} onClick={() => runAction('send', () => sendSelected())} disabled={busy !== null || !selectedBlock || !peerReady}>
           Отправить блок
@@ -506,12 +504,15 @@ export function NetworkPage() {
           Отправить поддельный блок
         </button>
         <button className={btn} onClick={() => runAction('nokey', sendWithoutKey)} disabled={busy !== null || !selectedBlock}>
-          Тот же блок без API-ключа
+          Тот же блок без авторизации
         </button>
         <button className={btn} onClick={() => runAction('unknown', fetchUnknownBlock)} disabled={busy !== null || !peerId}>
           Запросить несуществующий блок
         </button>
       </ActionGroup>
+
+        </div>
+      </details>
 
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
         <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
@@ -522,7 +523,7 @@ export function NetworkPage() {
         </header>
         <div ref={logBoxRef} className="h-72 overflow-y-auto bg-slate-50 p-3 font-mono text-xs leading-5">
           {logs.length === 0 && (
-            <p className="text-slate-400">Журнал пуст. Нажмите «Обновить состояние» или любой шаг выше. Автосинхронизация работает в фоне и в журнал не пишется.</p>
+            <p className="text-slate-400">Здесь будут отображаться результаты операций и проверки синхронизации.</p>
           )}
           {logs.map((entry) => (
             <p key={entry.id} className={LOG_STYLE[entry.kind]}>
@@ -534,13 +535,7 @@ export function NetworkPage() {
         </div>
       </section>
 
-      {selectedIndex >= 0 && (
-        <p className="text-xs text-slate-500">
-          Выбран блок #{selectedBlock?.index} ({shortHash(selectedBlock?.hash)}) — позиция {selectedIndex + 1} от генезиса.
-          Подделки применяются к копии блока на клиенте и отправляются через{' '}
-          <code className="rounded bg-slate-100 px-1">POST /network/peers/{peerId ?? '{peer}'}/blocks/raw</code> (dev/demo).
-        </p>
-      )}
+
     </div>
   )
 }

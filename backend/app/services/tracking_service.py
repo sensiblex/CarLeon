@@ -22,6 +22,18 @@ def add_tracking_point(
         )
 
     result = blockchain.submit_record(str(deal.id), int(payload.status))
+    if result.get("outcome") != "committed" or not result.get("tx_hash"):
+        # Не создаём SQL-историю до фактической фиксации события в блокчейне.
+        # Иначе UI показывал бы статус сделки, которого в цепочке нет.
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT,
+            detail={
+                "code": "tracking_not_committed",
+                "message": "Событие принято, но не подтверждено консенсусом. Повторите попытку позже.",
+                "outcome": result.get("outcome"),
+                "record_id": result.get("record_id"),
+            },
+        )
 
     point = TrackingPoint(
         deal_id=deal.id,

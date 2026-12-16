@@ -18,6 +18,14 @@ def _raise_peer_error(error: PeerNetworkError) -> None:
     ) from error
 
 
+@router.get("/identity", response_model=dict)
+def get_node_identity(
+    network: NetworkService = Depends(get_network_service),
+    _: None = Depends(require_api_key),
+):
+    return {"success": True, "data": network.consensus.public_identity()}
+
+
 @router.get("/info", response_model=dict)
 def get_node_info(
     network: NetworkService = Depends(get_network_service),

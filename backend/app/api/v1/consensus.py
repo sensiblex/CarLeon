@@ -110,3 +110,27 @@ def receive_commit(
         return {"success": True, "data": _consensus(network).receive_commit(payload)}
     except ConsensusError as error:
         _raise(error)
+
+
+@router.post("/election/request-vote", response_model=dict)
+def request_election_vote(
+    payload: dict = Body(...),
+    network: NetworkService = Depends(get_network_service),
+    _: None = Depends(require_api_key),
+):
+    try:
+        return {"success": True, "data": _consensus(network).receive_vote_request(payload)}
+    except ConsensusError as error:
+        _raise(error)
+
+
+@router.post("/election/heartbeat", response_model=dict)
+def receive_election_heartbeat(
+    payload: dict = Body(...),
+    network: NetworkService = Depends(get_network_service),
+    _: None = Depends(require_api_key),
+):
+    try:
+        return {"success": True, "data": _consensus(network).receive_heartbeat(payload)}
+    except ConsensusError as error:
+        _raise(error)

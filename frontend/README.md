@@ -1,3 +1,4 @@
+
 # CarLeon — фронтенд
 
 React + TypeScript + Tailwind (Vite). Работает с REST API бэкенда (`/api/v1`).
@@ -26,8 +27,10 @@ npm run dev        # http://localhost:5173
 
 ## Авторизация
 
-В бэкенде пока нет `/auth`, запись защищена заголовком `X-API-Key`. Ключ вводится в правом верхнем углу (по умолчанию на бэкенде `change-me`) и хранится в localStorage. Чтение открыто.
+Запросы к защищённым эндпоинтам автоматически сопровождаются заголовком `X-API-Key`. Значение ключа задаётся в конфигурации приложения и должно совпадать с настройкой бэкенда.
+
+Отдельная форма ввода ключа в пользовательском интерфейсе не предусмотрена.
 
 ## Структура
 
-`src/pages` — страницы, `src/components` — UI, `src/services/api.ts` — API-клиент, `src/context` — API-ключ, `src/hooks` — `useAsync`, `src/types` — типы ответов, `src/utils` — статусы и форматирование.
+`src/pages` — страницы, `src/components` — UI, `src/services/api.ts` — API-клиент, `src/context` — контекст конфигурации API, `src/hooks` — `useAsync`, `src/types` — типы ответов, `src/utils` — статусы и форматирование.

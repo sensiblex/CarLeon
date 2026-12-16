@@ -26,6 +26,11 @@ class BlockchainService:
             ValueError: недопустимый статус.
             FileNotFoundError: указанный файл не существует.
         """
+        if self.consensus is not None:
+            raise RuntimeError(
+                "Прямое создание блоков отключено: используйте submit_record() "
+                "для прохождения консенсуса"
+            )
         with self._lock:
             file_hash = None
             if file_path is not None:
@@ -47,23 +52,16 @@ class BlockchainService:
     def submit_record(
         self, deal_id: str, status: int, file_path: str | None = None
     ) -> dict:
-        """Запись через консенсус, если он подключён; иначе прямой блок (legacy).
+        """Запись только через механизм консенсуса.
 
         Возвращает tx_hash/block_index только для подтверждённого блока;
         для pending-записи они None, а outcome/pending сообщают состояние.
         """
         consensus = self.consensus
         if consensus is None:
-            tx_hash, block_index = self.record(deal_id, status, file_path)
-            return {
-                "accepted": True,
-                "record_id": None,
-                "tx_hash": tx_hash,
-                "block_index": block_index,
-                "pending": False,
-                "outcome": "committed",
-                "forwarded": False,
-            }
+            raise RuntimeError(
+                "Консенсус не подключён: запись не может быть добавлена в блокчейн"
+            )
         receipt = consensus.submit_record(
             {"deal_id": deal_id, "status": status, "file_path": file_path}
         )
@@ -98,7 +96,11 @@ class BlockchainService:
         with self._lock:
             save_chain(self.chain, self.path)
 
-    def accept_peer_block(self, block: Block) -> None:
+    def accept_peer_block(self, block: Block, *, consensus_verified: bool = False) -> None:
+        if self.consensus is not None and not consensus_verified:
+            raise PermissionError(
+                "Отклонён блок без подтверждённого commit консенсуса"
+            )
         with self._lock:
             self.chain.append_peer_block(block)
             try:

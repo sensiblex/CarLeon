@@ -1,3 +1,4 @@
+
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { StatusBadge } from '../components/StatusBadge'
@@ -62,9 +63,8 @@ function AddStatusForm({
         <Field label="Комментарий" hint="Необязательно, до 255 символов">
           <input className={inputClass} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={255} />
         </Field>
-        {!apiKey && <p className="text-sm text-amber-700">Укажите API-ключ в правом верхнем углу.</p>}
         {error && <ErrorBox message={error} />}
-        <button type="submit" className={buttonClass} disabled={saving || !apiKey}>
+        <button type="submit" className={buttonClass} disabled={saving}>
           {saving ? 'Записываем в блокчейн…' : 'Записать статус'}
         </button>
       </form>
@@ -149,9 +149,8 @@ export function DealPage() {
               {history.map((p, i) => (
                 <li key={p.id} className="relative">
                   <span
-                    className={`absolute -left-[31px] top-1 size-3 rounded-full ring-4 ring-white ${
-                      i === 0 ? 'bg-brand-500' : 'bg-slate-300'
-                    }`}
+                    className={`absolute -left-[31px] top-1 size-3 rounded-full ring-4 ring-white ${i === 0 ? 'bg-brand-500' : 'bg-slate-300'
+                      }`}
                   />
                   <p className="text-sm font-semibold text-slate-900">{statusLabel(p.status)}</p>
                   <p className="text-xs text-slate-500">{formatDate(p.created_at)}</p>
@@ -173,7 +172,7 @@ export function DealPage() {
         <div className="space-y-6 lg:col-span-2">
           <AddStatusForm trackCode={d.track_code} current={d.status} onAdded={refresh} />
           <div>
-            <button className={`${ghostButtonClass} text-red-700`} onClick={onDelete} disabled={deleting || !apiKey}>
+            <button className={`${ghostButtonClass} text-red-700`} onClick={onDelete} disabled={deleting}>
               {deleting ? 'Удаляем…' : 'Удалить сделку'}
             </button>
             {deleteError && (

@@ -1,3 +1,4 @@
+
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { StatusBadge } from '../components/StatusBadge'
@@ -65,18 +66,13 @@ function CreateDealForm({ onCancel }: { onCancel: () => void }) {
           <input className={inputClass} value={form.buyer} onChange={set('buyer')} required maxLength={128} />
         </Field>
 
-        {!apiKey && (
-          <p className="text-sm text-amber-700 sm:col-span-2">
-            Для создания сделки укажите API-ключ в правом верхнем углу.
-          </p>
-        )}
         {error && (
           <div className="sm:col-span-2">
             <ErrorBox message={error} />
           </div>
         )}
         <div className="flex gap-2 sm:col-span-2">
-          <button type="submit" className={buttonClass} disabled={saving || !apiKey}>
+          <button type="submit" className={buttonClass} disabled={saving}>
             {saving ? 'Создаём…' : 'Создать'}
           </button>
           <button type="button" className={ghostButtonClass} onClick={onCancel}>

@@ -1,8 +1,6 @@
-import { useState } from 'react'
+
 import { NavLink, Outlet } from 'react-router-dom'
-import { useApiKey } from '../context/ApiKeyContext'
 import { NODES, useNode } from '../context/NodeContext'
-import { inputClass } from './ui'
 
 const links = [
   { to: '/', label: 'Отследить', end: true },
@@ -10,44 +8,6 @@ const links = [
   { to: '/blockchain', label: 'Блокчейн', end: false },
   { to: '/network', label: 'Сеть нод', end: false },
 ]
-
-function ApiKeyControl() {
-  const { apiKey, setApiKey } = useApiKey()
-  const [open, setOpen] = useState(false)
-
-  return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-slate-600 transition hover:bg-slate-100"
-        aria-expanded={open}
-      >
-        <span className={`size-2 rounded-full ${apiKey ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-        {apiKey ? 'Режим редактирования' : 'Только просмотр'}
-      </button>
-      {open && (
-        <div className="absolute right-0 z-10 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-4 shadow-lg">
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-slate-700">API-ключ</span>
-            <input
-              type="password"
-              className={inputClass}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="X-API-Key"
-              autoComplete="off"
-            />
-          </label>
-          <p className="mt-2 text-xs text-slate-500">
-            Нужен для создания сделок, смены статусов и страницы «Сеть нод».
-            Значение по умолчанию на бэкенде —{' '}
-            <code className="rounded bg-slate-100 px-1">change-me</code>.
-          </p>
-        </div>
-      )}
-    </div>
-  )
-}
 
 function NodeControl() {
   const { node, setNode } = useNode()
@@ -97,7 +57,6 @@ export function Layout() {
           </div>
           <div className="flex items-center gap-3">
             <NodeControl />
-            <ApiKeyControl />
           </div>
         </div>
       </header>
@@ -106,9 +65,6 @@ export function Layout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-slate-200 py-5 text-center text-xs text-slate-400">
-        CarLeon — перевозка автомобилей из-за рубежа
-      </footer>
     </div>
   )
 }

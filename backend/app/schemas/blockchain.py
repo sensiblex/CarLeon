@@ -29,6 +29,7 @@ class BlockRead(BaseModel):
     previous_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     transactions: list[StatusChangeRead] = Field(min_length=1, max_length=500)
+    consensus_certificate: dict | None = None
 
 
 class BlockSubmission(BaseModel):
