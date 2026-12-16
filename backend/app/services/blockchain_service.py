@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from threading import RLock
 
@@ -13,6 +14,7 @@ class BlockchainService:
         self._lock = RLock()
         self.chain: Blockchain = load_chain(path)
         self._demo_backup: dict | None = None
+        self.on_new_block: Callable[[Block], None] | None = None
 
     def record(
         self, deal_id: str, status: int, file_path: str | None = None
@@ -38,7 +40,17 @@ class BlockchainService:
             except OSError:
                 self.chain.chain.pop()
                 raise
-            return block.hash, block.index
+        self._emit_new_block(block)
+        return block.hash, block.index
+
+    def _emit_new_block(self, block: Block) -> None:
+        callback = self.on_new_block
+        if callback is None:
+            return
+        try:
+            callback(block)
+        except Exception:
+            pass
 
     def persist(self) -> None:
         with self._lock:
@@ -52,6 +64,7 @@ class BlockchainService:
             except OSError:
                 self.chain.chain.pop()
                 raise
+        self._emit_new_block(block)
 
     def is_valid(self) -> bool:
         return self.chain.is_valid()

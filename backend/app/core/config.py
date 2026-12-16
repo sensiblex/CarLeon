@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     NETWORK_ID: str = Field(default="carleon-demo-v1", min_length=1)
     PEERS_JSON: str = "[]"
     PEER_REQUEST_TIMEOUT_SECONDS: float = Field(default=3.0, gt=0, le=60)
+    PEERS_STORE_PATH: Path | None = None
+    SYNC_POLL_SECONDS: float = Field(default=5.0, ge=0, le=3600)
 
 
 settings = Settings()

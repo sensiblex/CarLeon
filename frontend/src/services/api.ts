@@ -9,11 +9,25 @@ import type {
   NetworkNodeInfo,
   PeerStatus,
   StatusChange,
+  SyncReport,
   TrackingPoint,
   ValidationReport,
 } from '../types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api/v1'
+
+// '' — запросы идут на тот же origin (nginx / vite-прокси).
+// Для прямого обращения к node-b/node-c подставляется origin вида http://localhost:8001.
+let nodeOrigin = ''
+
+export function setApiNode(origin: string) {
+  nodeOrigin = origin.replace(/\/+$/, '')
+}
+
+export function apiUrl(path: string): string {
+  if (BASE.startsWith('http')) return `${BASE}${path}`
+  return `${nodeOrigin}${BASE}${path}`
+}
 
 export class ApiError extends Error {
   status: number
@@ -61,7 +75,7 @@ async function request<T>(
 
   let res: Response
   try {
-    res = await fetch(`${BASE}${path}`, {
+    res = await fetch(apiUrl(path), {
       method: options.method ?? 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -114,6 +128,24 @@ export const api = {
     request<NetworkNodeInfo>('/network/info', { apiKey }),
   getPeers: (apiKey: string) =>
     request<PeerStatus[]>('/network/peers', { apiKey }),
+  addPeer: (peerId: string, url: string, apiKey: string) =>
+    request<Record<string, unknown>>('/network/peers', {
+      method: 'POST',
+      body: { peer_id: peerId, url },
+      apiKey,
+    }),
+  syncPeerNow: (peerId: string, apiKey: string) =>
+    request<SyncReport>(`/network/peers/${encodeURIComponent(peerId)}/sync`, {
+      method: 'POST',
+      apiKey,
+    }),
+  syncAllNow: (apiKey: string) =>
+    request<SyncReport[]>('/network/sync', { method: 'POST', apiKey }),
+  getPeerBlocks: (peerId: string, fromIndex: number, toIndex: number, apiKey: string) =>
+    request<{ blocks: Block[] }>(
+      `/network/peers/${encodeURIComponent(peerId)}/blocks?from_index=${fromIndex}&to_index=${toIndex}`,
+      { apiKey },
+    ),
   getPeerInfo: (peerId: string, apiKey: string) =>
     request<PeerStatus>(`/network/peers/${encodeURIComponent(peerId)}/info`, { apiKey }),
   getPeerBlock: (peerId: string, hash: string, apiKey: string) =>

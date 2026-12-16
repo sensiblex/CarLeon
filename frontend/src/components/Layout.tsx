@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useApiKey } from '../context/ApiKeyContext'
+import { NODES, useNode } from '../context/NodeContext'
 import { inputClass } from './ui'
 
 const links = [
@@ -48,6 +49,26 @@ function ApiKeyControl() {
   )
 }
 
+function NodeControl() {
+  const { node, setNode } = useNode()
+  return (
+    <label className="flex items-center gap-2 text-sm text-slate-600">
+      <span className="hidden sm:inline">Нода:</span>
+      <select
+        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none transition focus:border-brand-500"
+        value={node.id}
+        onChange={(e) => setNode(e.target.value)}
+      >
+        {NODES.map((n) => (
+          <option key={n.id} value={n.id}>
+            {n.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 export function Layout() {
   return (
     <div className="flex min-h-screen flex-col">
@@ -74,7 +95,10 @@ export function Layout() {
               ))}
             </nav>
           </div>
-          <ApiKeyControl />
+          <div className="flex items-center gap-3">
+            <NodeControl />
+            <ApiKeyControl />
+          </div>
         </div>
       </header>
 

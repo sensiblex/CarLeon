@@ -21,7 +21,9 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     app.state.blockchain = BlockchainService(Path(settings.CHAIN_JSON_PATH))
     app.state.network = configure_network_service(app.state.blockchain)
+    app.state.network.start_sync_loop()
     yield
+    app.state.network.stop_sync_loop()
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)

@@ -2,17 +2,22 @@
 
 ## Сетевая демонстрация
 
-Запуск двух нод и интерфейса:
+Запуск трёх нод и интерфейса:
 
 ```bash
 docker compose up --build
 ```
 
 Откройте `http://localhost:3001/network`, укажите API-ключ `change-me`.
-Страница проведёт по шагам: создание блока на Node A, передача Node B,
-обратное чтение блока и отказ на поддельный блок — с реальными ответами API.
-На `http://localhost:3001/blockchain` панель «Учебная порча данных» позволяет
-повредить блок и увидеть подробные ошибки целостности (dev/demo only).
+Переключатель «Нода» в шапке выбирает текущий узел (Node A :8000,
+Node B :8001, Node C :8002). Синхронизация автоматическая: новая запись
+создаёт блок и рассылает peer'ам уведомление (push), а фоновый опрос
+(pull, `SYNC_POLL_SECONDS=5`) догоняет отставшие цепочки — кнопка
+синхронизации в UI нужна только для ручного прогона. На странице «Сеть
+нод» видны статусы peers (`in_sync`/`behind`/`ahead`/`diverged`/
+`unreachable`/`incompatible`), а на `http://localhost:3001/blockchain`
+панель «Учебная порча данных» позволяет повредить блок и увидеть
+подробные ошибки целостности (dev/demo only).
 
 Архитектура: [network_architecture.md](network_architecture.md). Контракт:
 [network_protocol.md](network_protocol.md). Проверки:
@@ -74,7 +79,9 @@ docker compose up --build
 - В блокчейне хранятся только статусы сделок и ссылки на файлы с хэшами;
   персональные данные и оплата остаются в PostgreSQL
 - Цепочка каждой ноды хранится в отдельном JSON-файле и проверяется при загрузке
-- Две ноды обмениваются блоками по HTTP-протоколу (см. сетевую демонстрацию выше)
+- Три ноды обмениваются блоками по HTTP-протоколу и синхронизируются
+  автоматически (push-уведомления + периодический pull-опрос;
+  см. сетевую демонстрацию выше)
 
 ---
 
@@ -94,22 +101,32 @@ flowchart LR
     UI[Фронтенд<br/>React SPA]
     A[Node A<br/>FastAPI :8000]
     B[Node B<br/>FastAPI :8001]
+    C[Node C<br/>FastAPI :8002]
     DB[(PostgreSQL<br/>сделки и трекинг)]
-    FA[(blockchain.json<br/>нода A)]
-    FB[(blockchain.json<br/>нода B)]
+    FA[(blockchain.json + peers.json<br/>нода A)]
+    FB[(blockchain.json + peers.json<br/>нода B)]
+    FC[(blockchain.json + peers.json<br/>нода C)]
 
     UI -->|REST /api/v1| A
+    UI -.->|прямые порты| B
+    UI -.-> C
     A -->|HTTP + X-API-Key| B
+    A -->|HTTP + X-API-Key| C
     B -->|HTTP + X-API-Key| A
+    C -->|HTTP + X-API-Key| A
     A --> FA
     B --> FB
+    C --> FC
     A --> DB
     B --> DB
+    C --> DB
 ```
 
-- Браузер работает только с Node A (nginx проксирует `/api` на неё)
-- Node A и Node B — независимые экземпляры с собственными цепочками;
-  блоки передаются вручную по HTTP, автоматической синхронизации нет
+- По умолчанию браузер работает с Node A (nginx проксирует `/api` на неё);
+  переключатель ноды в шапке обращается к Node B/C напрямую по портам 8001/8002
+- Node A, Node B и Node C — независимые экземпляры с собственными цепочками;
+  синхронизация автоматическая: push-уведомления о новых блоках и фоновый
+  pull-опрос известных peers
 - В PostgreSQL — сделки и точки трекинга; в блокчейне — только история статусов
 
 ---
@@ -159,7 +176,7 @@ flowchart LR
 │   │   └── types/      # TypeScript типы
 │   ├── Dockerfile      # multi-stage: vite build → nginx + прокси на node-a
 │   └── nginx.conf
-├── docker-compose.yml  # node-a, node-b, frontend, postgres
+├── docker-compose.yml  # node-a :8000, node-b :8001, node-c :8002, frontend :3001, postgres
 ├── network_architecture.md   # архитектура сетевого взаимодействия
 ├── network_protocol.md       # контракт API обмена блоками
 └── README.md           # Документация проекта

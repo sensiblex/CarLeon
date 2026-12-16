@@ -14,7 +14,8 @@ services:
       NODE_ID: node-a
       NETWORK_ID: carleon-demo-v1
       CHAIN_JSON_PATH: /app/data/blockchain.json
-      PEERS_JSON: '[{"id":"node-b","url":"http://node-b:8000"}]'
+      SYNC_POLL_SECONDS: "5"
+      PEERS_JSON: '[{"id":"node-b","url":"http://node-b:8000"},{"id":"node-c","url":"http://node-c:8000"}]'
     depends_on:
       postgres:
         condition: service_healthy
@@ -38,9 +39,39 @@ services:
       NODE_ID: node-b
       NETWORK_ID: carleon-demo-v1
       CHAIN_JSON_PATH: /app/data/blockchain.json
-      PEERS_JSON: '[{"id":"node-a","url":"http://node-a:8000"}]'
+      SYNC_POLL_SECONDS: "5"
+      PEERS_JSON: '[{"id":"node-a","url":"http://node-a:8000"},{"id":"node-c","url":"http://node-c:8000"}]'
     depends_on:
       node-a:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  node-c:
+    build: ./backend
+    container_name: carleon-node-c
+    ports:
+      - "8002:8000"
+    volumes:
+      - node-c-data:/app/data
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://carleon:carleon@postgres:5432/carleon
+      API_KEY: change-me
+      APP_ENV: demo
+      NODE_ID: node-c
+      NETWORK_ID: carleon-demo-v1
+      CHAIN_JSON_PATH: /app/data/blockchain.json
+      SYNC_POLL_SECONDS: "5"
+      PEERS_JSON: '[{"id":"node-a","url":"http://node-a:8000"},{"id":"node-b","url":"http://node-b:8000"}]'
+    depends_on:
+      node-a:
+        condition: service_healthy
+      node-b:
         condition: service_healthy
       postgres:
         condition: service_healthy
@@ -60,6 +91,8 @@ services:
         condition: service_healthy
       node-b:
         condition: service_healthy
+      node-c:
+        condition: service_healthy
   postgres:
     image: postgres:16-alpine
     environment:
@@ -75,3 +108,4 @@ services:
 volumes:
   node-a-data:
   node-b-data:
+  node-c-data:

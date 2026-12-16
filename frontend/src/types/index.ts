@@ -78,10 +78,28 @@ export interface NetworkNodeInfo {
 
 export interface PeerStatus {
   peer_id: string
+  url?: string
   reachable: boolean
   compatible: boolean
   node: NetworkNodeInfo | null
+  sync_state?: string
+  first_missing_index?: number | null
+  last_sync_at?: number | null
+  last_error?: string | null
   error: string | { code: string; message: string; details?: unknown } | null
+}
+
+export interface SyncReport {
+  peer_id: string
+  state: string
+  local_height: number
+  remote_height: number | null
+  common_ancestor_index: number | null
+  first_missing_index: number | null
+  blocks_received: number
+  blocks_sent: number
+  duplicates_skipped: number
+  errors: string[]
 }
 
 export interface BlockReceipt {
